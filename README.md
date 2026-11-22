@@ -59,3 +59,31 @@ or early exercise behavior.
 
 This project is for education and research, not
 personalized investment advice.
+
+
+## Portfolio Hedging Visualization
+
+The chart below compares portfolio profit and loss
+with and without a protective put on Amazon.
+
+The example uses hypothetical prices and assumes
+the option is held to expiration.
+
+![Portfolio hedging comparison](docs/images/portfolio_hedging_comparison.png)
+
+### Example Assumptions
+
+- Amazon current price: $250
+- Amazon shares: 100
+- Put strike price: $230
+- Put premium: $8 per share
+- Google stock price change: -10%
+
+### Key Observations
+
+- Below the $230 strike, the protective put
+  offsets further losses on Amazon.
+- Above the strike, the put expires worthless.
+- The hedge costs $800 in premium.
+- Google's losses remain unhedged.
+

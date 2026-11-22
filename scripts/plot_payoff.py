@@ -1,6 +1,7 @@
 
 import numpy as np
 import matplotlib.pyplot as plt
+from pathlib import Path
 
 from hedging.portfolio import StockHolding
 from hedging.portfolio_analysis import calculate_portfolio_weights
@@ -68,6 +69,25 @@ plt.axvline(230, linestyle=":", label="Put strike")
 plt.xlabel("Amazon price at expiration ($)")
 plt.ylabel("Portfolio P&L ($)")
 plt.title("Portfolio Hedging Comparison")
+
+# Save the chart in the project directory
+project_root = Path(__file__).resolve().parent.parent
+
+image_path = (
+    project_root
+    / "docs"
+    / "images"
+    / "portfolio_hedging_comparison.png"
+)
+
+# Create the folder if it doesn't exist
+image_path.parent.mkdir(parents=True, exist_ok=True)
+
 plt.legend()
 plt.grid(True, alpha=0.3)
+
+# Save the figure before displaying it
+plt.savefig(image_path, dpi=200, bbox_inches="tight")
+
 plt.show()
+
