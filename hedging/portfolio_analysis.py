@@ -36,6 +36,25 @@ def calculate_portfolio_weights(
     return df
 
 
+def calculate_concentration_metrics(
+    portfolio_df: pd.DataFrame
+) -> dict:
+    """
+    Calculate concentration metrics from a portfolio DataFrame.
+
+    Expected column:
+        portfolio_weight
+
+    Returns:
+        largest_weight
+        top_two_weight
+        hhi
+    """
+    return {'largest_weight': portfolio_df["portfolio_weight"].max(),
+            'top_two_weight': portfolio_df["portfolio_weight"].nlargest(2).sum(),
+            'hhi': (portfolio_df["portfolio_weight"] ** 2).sum()}
+
+
 if __name__ == "__main__":
     holdings = [
         StockHolding("AMZN", 100, 200),
