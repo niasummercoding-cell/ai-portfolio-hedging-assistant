@@ -61,6 +61,53 @@ This project is for education and research, not
 personalized investment advice.
 
 
+## Interactive Streamlit Dashboard
+
+The application provides an interactive interface
+for exploring stock portfolio risk and protective
+put hedging strategies.
+
+### Features
+
+- Add, edit, and remove stock holdings
+- Calculate portfolio value and concentration (HHI)
+- Select individual stocks to hedge
+- Simulate stock prices at option expiration
+- Compare hedged and unhedged portfolio P&L
+- Visualize protective put payoff scenarios
+- Validate portfolio inputs
+
+### Dashboard Preview
+
+![Streamlit Dashboard](docs/images/streamlit_dashboard.png)
+
+### Run Locally
+
+Install the project dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Launch the dashboard:
+
+```bash
+python -m streamlit run app.py
+```
+
+### Current Limitations
+
+- Stock prices and put premiums are manually entered.
+- The model assumes full per-share put coverage.
+- Standard 100-share option contracts are not yet modeled.
+- Calculations represent outcomes at option expiration.
+- Transaction fees and taxes are excluded.
+
+This project is intended for educational and
+research purposes.
+
+
+
 ## Portfolio Hedging Visualization
 
 The chart below compares portfolio profit and loss
