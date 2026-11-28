@@ -14,10 +14,47 @@ It also demonstrates end-to-end Python development,
 quantitative modeling, automated testing, and,
 eventually, LLM-powered financial explanations.
 
-## Current Features
 
-- Protective put profit/loss calculation at expiration
-- Unit tests covering rising, falling, and unchanged prices
+## Contract-Based Protective Put Hedging
+
+The application supports standard U.S. equity
+option contracts, typically representing 100 shares
+per contract.
+
+### Features
+
+- Model protective puts using whole contracts
+- Calculate contract premiums and expiration payoffs
+- Measure covered and uncovered shares
+- Support partial or full hedging
+- Prevent put coverage exceeding stock holdings
+- Compare portfolio P&L across different contract quantities
+- Visualize hedged and unhedged expiration outcomes
+
+### Example
+
+For 300 Amazon shares at $250, with a $230 put
+strike and an $8 premium per share:
+
+| Contracts | Coverage | Hedged P&L |
+|---|---|---|
+| 0 | 0% | -$22,500 |
+| 1 | 33.33% | -$17,800 |
+| 2 | 66.67% | -$13,100 |
+| 3 | 100% | -$8,400 |
+
+Assumes the stock expires at $175 and other
+holdings remain unchanged.
+
+### Limitations
+
+- Uses hypothetical prices and option premiums
+- Assumes standard 100-share contracts
+- Models long protective puts at expiration
+- Excludes transaction costs and taxes
+- Does not model early exercise or assignment
+- Does not provide investment recommendations
+
 
 ## Technology Stack
 
@@ -48,17 +85,6 @@ python -m pytest -q
 3. Options hedging strategy comparison
 4. Interactive Streamlit dashboard
 5. LLM explanations and evaluation
-
-## Limitations
-
-Current calculations assume fully covered protective puts
-and evaluate their payoffs at expiration.
-
-They do not include transaction fees, live market prices,
-or early exercise behavior.
-
-This project is for education and research, not
-personalized investment advice.
 
 
 ## Interactive Streamlit Dashboard
@@ -94,18 +120,6 @@ Launch the dashboard:
 ```bash
 python -m streamlit run app.py
 ```
-
-### Current Limitations
-
-- Stock prices and put premiums are manually entered.
-- The model assumes full per-share put coverage.
-- Standard 100-share option contracts are not yet modeled.
-- Calculations represent outcomes at option expiration.
-- Transaction fees and taxes are excluded.
-
-This project is intended for educational and
-research purposes.
-
 
 
 ## Portfolio Hedging Visualization

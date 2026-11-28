@@ -10,6 +10,8 @@ from hedging.portfolio_analysis import calculate_portfolio_weights, calculate_co
 from hedging.scenario_analysis import simulate_portfolio_shock
 from hedging.hedge_analysis import analyze_portfolio_hedge
 from hedging.formatters import format_currency
+from hedging.contracts import PutContract
+from hedging.hedge_analysis import analyze_portfolio_contract_hedge
 
 # 1. Page configuration
 st.set_page_config(
@@ -217,6 +219,51 @@ premium_per_share = st.number_input(
     step=1.0
 )
 
+
+# Get the selected stock's share quantity
+hedged_row = portfolio_df.loc[
+    portfolio_df["ticker"] == hedged_ticker
+].iloc[0]
+
+shares_owned = int(hedged_row["shares"])
+
+# Maximum whole contracts without overhedging
+max_contracts = (
+    shares_owned // PutContract.CONTRACT_MULTIPLIER
+)
+
+if max_contracts == 0:
+    st.info(
+        "This holding has fewer than 100 shares. "
+        "No standard put contract can be fully covered."
+    )
+    contract_count = 0
+else:
+    contract_count = st.number_input(
+        "Number of put contracts",
+        min_value=0,
+        max_value=max_contracts,
+        value=1,
+        step=1
+    )
+
+# Calculate coverage
+covered_shares = contract_count * 100
+uncovered_shares = shares_owned - covered_shares
+
+coverage_ratio = covered_shares / shares_owned
+
+st.metric(
+    "Put Coverage",
+    f"{coverage_ratio:.2%}"
+)
+
+st.write(
+    f"{covered_shares} shares covered, "
+    f"{uncovered_shares} shares uncovered."
+)
+
+
 # TODO 1: Convert expiry_price to a percentage shock
 shock = {hedged_ticker: expiry_price / current_prices[hedged_ticker] - 1}
 
@@ -224,12 +271,19 @@ shock = {hedged_ticker: expiry_price / current_prices[hedged_ticker] - 1}
 # Keep Google's shock at -0.10
 scenario_df = simulate_portfolio_shock(portfolio_df, shock)
 
-# TODO 3: Run analyze_portfolio_hedge()
-# Use the strike_price and premium_per_share selected by the user
-analyzed_dict = analyze_portfolio_hedge(scenario_df,
-                                        hedged_ticker,
-                                        strike_price,
-                                        premium_per_share)
+# Create a PutContract object
+put = PutContract(
+    strike_price=strike_price,
+    premium_per_share=premium_per_share,
+    contracts=int(contract_count)
+)
+
+# Analyze the portfolio using actual contract quantities
+analyzed_dict = analyze_portfolio_contract_hedge(
+    scenario_df=scenario_df,
+    hedged_ticker=hedged_ticker,
+    put=put
+)
 
 hedging_benefit = (
     analyzed_dict["hedged_pnl"]
@@ -296,7 +350,8 @@ fig = plot_portfolio_payoff(
     current_prices=current_prices,
     other_shocks={},
     selected_expiry_price=expiry_price,
-    selected_result=analyzed_dict
+    selected_result=analyzed_dict,
+    put_contracts=int(contract_count)
 )
 
 # Display in Streamlit

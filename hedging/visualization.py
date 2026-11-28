@@ -6,6 +6,8 @@ from hedging.portfolio import StockHolding
 from hedging.portfolio_analysis import calculate_portfolio_weights
 from hedging.scenario_analysis import simulate_portfolio_shock
 from hedging.hedge_analysis import analyze_portfolio_hedge
+from hedging.contracts import PutContract
+from hedging.hedge_analysis import analyze_portfolio_contract_hedge
 
 
 def plot_portfolio_payoff(portfolio_df,
@@ -16,10 +18,22 @@ def plot_portfolio_payoff(portfolio_df,
                           current_prices,
                           other_shocks,
                           selected_expiry_price: float | None = None,
-                          selected_result: dict | None = None
+                          selected_result: dict | None = None,
+                          put_contracts: int | None = None
                           ):
     unhedged_results = []
     hedged_results = []
+
+    # Create the put once, outside the scenario loop
+    put = None
+
+    if put_contracts is not None:
+        put = PutContract(
+            strike_price=strike_price,
+            premium_per_share=premium_per_share,
+            contracts=put_contracts
+        )
+
     for expiry_price in expiry_prices:
         # TODO 1: Calculate the stock price shock
         shock = expiry_price / current_prices[hedged_ticker] - 1.0
@@ -37,12 +51,22 @@ def plot_portfolio_payoff(portfolio_df,
         )
 
         # TODO 4: Analyze the protective put
-        result = analyze_portfolio_hedge(
-            scenario_df=scenario_df,
-            hedged_ticker=hedged_ticker,
-            strike_price=strike_price,
-            premium_per_share=premium_per_share
-        )
+
+        if put is None:
+            # Legacy full-share coverage calculation
+            result = analyze_portfolio_hedge(
+                scenario_df=scenario_df,
+                hedged_ticker=hedged_ticker,
+                strike_price=strike_price,
+                premium_per_share=premium_per_share
+            )
+        else:
+            # New contract-based calculation
+            result = analyze_portfolio_contract_hedge(
+                scenario_df=scenario_df,
+                hedged_ticker=hedged_ticker,
+                put=put
+            )
 
         # TODO 5: Save the results for plotting
         unhedged_results.append(result["unhedged_pnl"])
