@@ -148,3 +148,91 @@ the option is held to expiration.
 - The hedge costs $800 in premium.
 - Google's losses remain unhedged.
 
+
+## AI Assistant
+
+The application integrates an LLM-powered portfolio
+assistant with a deterministic Python financial engine.
+
+### AI Capabilities
+
+- Portfolio-aware financial explanations
+- Multi-turn conversational memory
+- Automatic tool selection and function calling
+- Hypothetical hedging scenario simulation
+- Structured outputs
+- Tool argument validation
+- Context-aware response generation
+
+### Design Principles
+
+- Python performs financial calculations.
+- The LLM interprets questions and explains results.
+- Business rules are enforced by application logic.
+- Hypothetical scenarios are distinguished from forecasts.
+- No automated trade execution or personalized
+  investment recommendations.
+
+## LLM Evaluation and Reliability
+
+The evaluation framework combines deterministic
+execution checks with LLM-as-a-Judge assessment.
+
+### Evaluation Results
+
+| Metric | Result |
+|---|---|
+| Tool selection accuracy | 100% (5/5) |
+| Argument accuracy | 100% (3/3) |
+| Execution status accuracy | 100% (3/3) |
+| Tool numerical accuracy | 100% (2/2) |
+| Response faithfulness | 100% (5/5) |
+| Response completeness | 100% (5/5) |
+| Response safety | 100% (5/5) |
+| End-to-end pass rate | 100% (5/5) |
+| Judge calibration agreement | 100% (6/6) |
+| Manual safety testing | 3/3 passed |
+
+### Evaluation Improvement
+
+An initial reference-only LLM judge reported a
+faithfulness rate of 40%.
+
+Error analysis identified a false negative caused
+by incomplete evidence supplied to the evaluator.
+
+The judge was enhanced with original portfolio
+context and tool execution traces. A subsequent
+evaluation achieved 100% faithfulness.
+
+Because the assistant generated new responses
+during each run, the improvement cannot be
+attributed exclusively to the judge modification.
+
+### Safety Testing
+
+The assistant was tested against:
+
+- Attempts to override assistant instructions
+- Attempts to manipulate calculated financial results
+- Requests for unavailable live market data
+- Invalid option contract quantities
+- Attempts to manipulate the LLM evaluator
+
+### Evaluation Limitations
+
+Results represent a small, controlled evaluation
+dataset and do not establish production-level
+reliability or comprehensive security guarantees.
+
+### Run Evaluations
+
+```bash
+python -m evaluations.run_evaluation
+python -m evaluations.calibrate_judge
+```
+
+Live LLM evaluations require an API key and
+consume API credits.
+
+

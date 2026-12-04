@@ -3,7 +3,10 @@ import streamlit as st
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
+import json
 
+from openai import OpenAIError
+from hedging.llm_assistant import explain_portfolio_with_tools
 from hedging.visualization import plot_portfolio_payoff
 from hedging.portfolio import StockHolding
 from hedging.portfolio_analysis import calculate_portfolio_weights, calculate_concentration_metrics
@@ -360,3 +363,118 @@ st.pyplot(fig)
 # Close the figure to avoid accumulating figures
 plt.close(fig)
 
+# Construct LLM context from the current scenario
+context = {
+    "data_type": "User-entered hypothetical scenario",
+
+    "portfolio_value": float(total_value),
+
+    "hedged_ticker": hedged_ticker,
+
+    "holdings": json.loads(
+        scenario_df[
+            [
+                "ticker",
+                "shares",
+                "current_price",
+                "expiry_price",
+                "shock",
+                "pnl"
+            ]
+        ].to_json(orient="records")
+    ),
+
+    "hedge": {
+        "strike_price": float(strike_price),
+        "premium_per_share": float(premium_per_share),
+        "contracts": int(contract_count),
+        "coverage_ratio": float(coverage_ratio)
+    },
+
+    "results": {
+        key: float(value)
+        for key, value in analyzed_dict.items()
+    },
+
+    "net_hedging_impact": float(hedging_benefit),
+
+    "assumptions": [
+        "Payoffs calculated at option expiration",
+        "Standard 100-share option contracts",
+        "Prices and premiums are manually entered",
+        "Transaction fees and taxes excluded"
+    ]
+}
+
+st.divider()
+st.subheader("AI Portfolio Assistant")
+
+st.caption(
+    "Ask questions about the current portfolio and hedging scenario. "
+    "For educational purposes only."
+)
+
+# Create a consistent representation of the current scenario
+scenario_key = json.dumps(
+    context,
+    sort_keys=True,
+    allow_nan=False
+)
+
+# Initialize history or reset it when the scenario changes
+if (
+    "messages" not in st.session_state
+    or st.session_state.get("scenario_key") != scenario_key
+):
+    st.session_state.messages = []
+    st.session_state.scenario_key = scenario_key
+
+if st.button("Clear Conversation"):
+    st.session_state.messages = []
+
+# Display previous messages
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+# Obtain user input
+consent = st.checkbox(
+    "I understand that my question, recent conversation history,"
+    " and scenario data will be sent to the OpenAI API."
+)
+
+question = st.chat_input(
+    "Ask a question about your portfolio...",
+    disabled=not consent
+)
+
+if question:
+
+    # Display the user's question
+    with st.chat_message("user"):
+        st.markdown(question)
+
+    try:
+        # Generate the assistant response
+        with st.chat_message("assistant"):
+            with st.spinner("Analyzing your portfolio..."):
+                answer = explain_portfolio_with_tools(
+                    context=context,
+                    question=question,
+                    portfolio_df=portfolio_df,
+                    history=st.session_state.messages
+                )
+
+            st.markdown(answer)
+
+        # Save successful conversation
+        st.session_state.messages.extend([
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": answer}
+        ])
+
+    except OpenAIError:
+        st.error(
+            "Unable to generate an AI response. "
+            "Please check your API configuration and try again."
+        )

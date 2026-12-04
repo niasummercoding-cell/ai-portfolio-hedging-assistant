@@ -3,3 +3,5 @@ pandas
 numpy
 matplotlib
 pytest
+openai
+python-dotenv
