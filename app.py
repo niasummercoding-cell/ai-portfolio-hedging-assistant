@@ -15,6 +15,35 @@ from hedging.hedge_analysis import analyze_portfolio_hedge
 from hedging.formatters import format_currency
 from hedging.contracts import PutContract
 from hedging.hedge_analysis import analyze_portfolio_contract_hedge
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from hedging.market_data import (
+    get_latest_price,
+    get_option_expirations,
+    get_put_chain
+)
+
+@st.cache_data(ttl=300)
+def cached_latest_price(ticker):
+    return get_latest_price(ticker)
+
+
+@st.cache_data(ttl=300)
+def cached_expirations(ticker):
+    return get_option_expirations(ticker)
+
+
+@st.cache_data(ttl=300)
+def cached_put_chain(ticker, expiration):
+    df = get_put_chain(ticker, expiration)
+
+    df["retrieved_at_utc"] = datetime.now(
+        timezone.utc
+    ).isoformat()
+
+    return df
+
+
 
 # 1. Page configuration
 st.set_page_config(
@@ -41,10 +70,33 @@ default_portfolio = pd.DataFrame({
 
 st.subheader("Portfolio Holdings")
 
+data_source = st.radio(
+    "Data Source",
+    ["Manual", "Market data"],
+    horizontal=True
+)
+
+# Keep the editor's base data fixed during each mode. When the
+# source changes, use the last edited portfolio as the new base.
+if "portfolio_editor_base" not in st.session_state:
+    st.session_state["portfolio_editor_base"] = default_portfolio.copy()
+    st.session_state["portfolio_editor_mode"] = data_source
+    st.session_state["portfolio_editor_revision"] = 0
+
+elif st.session_state["portfolio_editor_mode"] != data_source:
+    st.session_state["portfolio_editor_base"] = st.session_state.get(
+        "portfolio_editor_latest",
+        st.session_state["portfolio_editor_base"]
+    ).copy()
+    st.session_state["portfolio_editor_mode"] = data_source
+    st.session_state["portfolio_editor_revision"] += 1
+
 edited_df = st.data_editor(
-    default_portfolio,
+    st.session_state["portfolio_editor_base"],
+    key=f"portfolio_editor_{st.session_state['portfolio_editor_revision']}",
     hide_index=True,
     num_rows="dynamic",
+    disabled=["current_price"] if data_source == "Market data" else False,
     column_config={
         "shares": st.column_config.NumberColumn(
             "Shares",
@@ -55,12 +107,19 @@ edited_df = st.data_editor(
             "Purchase Price ($)",
             min_value=0.01
         ),
-        "current_price": st.column_config.NumberColumn(
-            "Current Price ($)",
-            min_value=0.01
+        "current_price": (
+            st.column_config.NumberColumn(
+                "Current Price ($)",
+                min_value=0.01
+            )
+            if data_source == "Manual"
+            else None
         )
     }
 )
+
+# Retain even incomplete edits so switching modes cannot discard them.
+st.session_state["portfolio_editor_latest"] = edited_df.copy()
 
 # Customer input validation
 # Normalize ticker symbols
@@ -80,9 +139,11 @@ if edited_df.empty:
 required_columns = [
     "ticker",
     "shares",
-    "purchase_price",
-    "current_price"
+    "purchase_price"
 ]
+
+if data_source == "Manual":
+    required_columns.append("current_price")
 
 if edited_df[required_columns].isna().any().any():
     st.warning("Please complete all stock information.")
@@ -99,9 +160,8 @@ if edited_df["ticker"].duplicated().any():
 
 # Validate numeric columns
 numeric_columns = [
-    "shares",
-    "purchase_price",
-    "current_price"
+    col for col in required_columns
+    if col != "ticker"
 ]
 # Convert input values to numbers
 for col in numeric_columns:
@@ -131,7 +191,10 @@ if (
     st.stop()
 
 # Require positive stock prices
-price_columns = ["purchase_price", "current_price"]
+price_columns = ["purchase_price"]
+
+if data_source == "Manual":
+    price_columns.append("current_price")
 
 if (edited_df[price_columns] <= 0).any().any():
     st.error("Stock prices must be greater than zero.")
@@ -141,6 +204,7 @@ if (edited_df[price_columns] <= 0).any().any():
 ## Convert customer input to class
 holdings = []
 current_prices = {}
+stock_quotes = []
 
 for _, row in edited_df.iterrows():
 
@@ -152,8 +216,40 @@ for _, row in edited_df.iterrows():
 
     holdings.append(holding)
 
-    current_prices[row["ticker"]] = float(
-        row["current_price"]
+    if data_source == "Manual":
+        current_prices[row["ticker"]] = float(
+            row["current_price"]
+        )
+
+# Retrieve market prices outside the holdings loop
+if data_source == "Market data":
+
+    try:
+        stock_quotes = [
+            cached_latest_price(ticker)
+            for ticker in edited_df["ticker"]
+        ]
+
+    except Exception:
+        st.error(
+            "Unable to retrieve market prices. "
+            "Please try again or switch to Manual mode."
+        )
+        st.stop()
+
+    current_prices = {
+        quote["ticker"]: quote["price"]
+        for quote in stock_quotes
+    }
+
+    st.caption(
+        "Stock prices below are the latest available daily bars "
+        "from Yahoo Finance, not verified real-time quotes."
+    )
+
+    st.dataframe(
+        pd.DataFrame(stock_quotes),
+        hide_index=True
     )
 
 
@@ -192,9 +288,144 @@ st.subheader("Protective Put Scenario Analysis")
 
 # Step 1: Select stock to hedge
 hedged_ticker = st.selectbox(
-    "Select stock to hedge",
-    options=portfolio_df["ticker"].tolist()
+    "Select Stock to Hedge",
+    portfolio_df["ticker"].tolist()
 )
+
+option_metadata = None
+
+if data_source == "Manual":
+
+    strike_price = st.number_input(
+        "Put strike price ($)",
+        min_value=1.0,
+        value=230.0,
+        step=5.0
+    )
+
+    premium_per_share = st.number_input(
+        "Put premium per share ($)",
+        min_value=0.0,
+        value=8.0,
+        step=1.0
+    )
+
+else:
+
+    try:
+        expirations = cached_expirations(hedged_ticker)
+
+        # Exclude same-day expirations for this prototype
+        today = datetime.now(
+            ZoneInfo("America/New_York")
+        ).date().isoformat()
+
+        expirations = [
+            expiration for expiration in expirations
+            if expiration > today
+        ]
+
+        if not expirations:
+            st.warning("No future expiration dates available.")
+            st.stop()
+
+        selected_expiration = st.selectbox(
+            "Expiration Date",
+            expirations,
+            key=f"expiration_{hedged_ticker}"
+        )
+
+        puts_df = cached_put_chain(
+            hedged_ticker,
+            selected_expiration
+        )
+
+    except Exception:
+        st.error(
+            "Unable to retrieve the option chain. "
+            "Please try again or switch to Manual mode."
+        )
+        st.stop()
+
+    # Restrict this prototype to usable, two-sided
+    # quotes for regular USD contracts
+    available_puts = puts_df[
+        (puts_df["contractSize"] == "REGULAR")
+        & (puts_df["currency"] == "USD")
+        & np.isfinite(puts_df["mid_price"])
+        & (puts_df["mid_price"] > 0)
+        & (puts_df["strike"] > 0)
+    ].copy()
+
+    if available_puts.empty:
+        st.warning(
+            "No contracts with usable bid/ask quotes. "
+            "Please select another expiration date."
+        )
+        st.stop()
+
+    st.dataframe(
+        available_puts[
+            [
+                "contractSymbol",
+                "strike",
+                "bid",
+                "ask",
+                "mid_price",
+                "impliedVolatility",
+                "openInterest"
+            ]
+        ],
+        hide_index=True
+    )
+
+    selected_contract = st.selectbox(
+        "Select Put Contract",
+        available_puts["contractSymbol"].tolist(),
+        index=None,
+        key=f"contract_{hedged_ticker}_{selected_expiration}"
+    )
+
+    if selected_contract is None:
+        st.info("Select a contract to simulate its payoff.")
+        st.stop()
+
+    selected_put = available_puts.loc[
+        available_puts["contractSymbol"] == selected_contract
+    ].iloc[0]
+
+    pricing_method = st.radio(
+        "Premium Assumption",
+        ["Midpoint", "Ask"],
+        horizontal=True
+    )
+
+    strike_price = float(selected_put["strike"])
+
+    if pricing_method == "Midpoint":
+        premium_per_share = float(selected_put["mid_price"])
+    else:
+        premium_per_share = float(selected_put["ask"])
+
+    st.metric("Strike Price", f"${strike_price:,.2f}")
+
+    st.metric(
+        "Premium per Share",
+        f"${premium_per_share:,.2f}"
+    )
+
+    st.caption(
+        "Market-sourced quotes may be delayed or stale. "
+        "The selected premium is a simulation assumption, "
+        "not a guaranteed execution price."
+    )
+
+    option_metadata = {
+        "contract_symbol": selected_contract,
+        "expiration": selected_expiration,
+        "pricing_method": pricing_method,
+        "retrieved_at_utc": selected_put["retrieved_at_utc"]
+    }
 
 # Step 2: Get the selected stock's current price
 current_price = current_prices[hedged_ticker]
@@ -207,21 +438,6 @@ expiry_price = st.slider(
     value=float(current_price),
     step=5.0
 )
-
-strike_price = st.number_input(
-    "Put strike price ($)",
-    min_value=1.0,
-    value=230.0,
-    step=5.0
-)
-
-premium_per_share = st.number_input(
-    "Put premium per share ($)",
-    min_value=0.0,
-    value=8.0,
-    step=1.0
-)
-
 
 # Get the selected stock's share quantity
 hedged_row = portfolio_df.loc[
@@ -365,7 +581,7 @@ plt.close(fig)
 
 # Construct LLM context from the current scenario
 context = {
-    "data_type": "User-entered hypothetical scenario",
+    "data_type": "Hypothetical expiration scenario",
 
     "portfolio_value": float(total_value),
 
@@ -401,7 +617,12 @@ context = {
     "assumptions": [
         "Payoffs calculated at option expiration",
         "Standard 100-share option contracts",
-        "Prices and premiums are manually entered",
+        (
+            "Prices and premiums are manually entered"
+            if data_source == "Manual"
+            else "Stock prices are market-sourced daily bars and "
+                 "option premiums are based on available market quotes"
+        ),
         "Transaction fees and taxes excluded"
     ]
 }
@@ -413,6 +634,12 @@ st.caption(
     "Ask questions about the current portfolio and hedging scenario. "
     "For educational purposes only."
 )
+
+context["market_data"] = {
+    "data_source": data_source,
+    "stock_quotes": stock_quotes,
+    "option": option_metadata
+}
 
 # Create a consistent representation of the current scenario
 scenario_key = json.dumps(
