@@ -20,8 +20,16 @@ from zoneinfo import ZoneInfo
 from hedging.market_data import (
     get_latest_price,
     get_option_expirations,
-    get_put_chain
+    get_put_chain,
+    get_historical_prices
 )
+from hedging.risk_analysis import (
+    calculate_daily_returns,
+    calculate_historical_risk,
+    calculate_downside_risk,
+    historical_stress_test
+)
+from hedging.hedge_comparison import compare_put_strategies
 
 @st.cache_data(ttl=300)
 def cached_latest_price(ticker):
@@ -43,6 +51,11 @@ def cached_put_chain(ticker, expiration):
 
     return df
 
+
+
+@st.cache_data(ttl=3600)
+def cached_historical_prices(tickers, period):
+    return get_historical_prices(list(tickers), period=period)
 
 
 # 1. Page configuration
@@ -282,6 +295,155 @@ with col3:
         "Portfolio HHI",
         f"{pos_dict['hhi']:.3f}"
     )
+
+# Historical risk analysis (unhedged stock portfolio)
+historical_context = None
+
+with st.expander("Historical Portfolio Risk"):
+
+    st.caption(
+        "Historical returns are applied to the current scenario's "
+        "portfolio weights, assuming daily rebalancing. These are "
+        "unhedged, historical risk estimates, not forecasts or "
+        "a reconstruction of actual investment performance."
+    )
+
+    load_history = st.checkbox(
+        "Load historical market data and risk metrics",
+        key="load_historical_risk"
+    )
+
+    if load_history:
+        period = st.selectbox(
+            "Historical Lookback",
+            ["6mo", "1y", "2y"],
+            index=1,
+            key="historical_lookback"
+        )
+
+        try:
+            weights = portfolio_df.set_index("ticker")["portfolio_weight"]
+
+            historical_prices = cached_historical_prices(
+                tuple(weights.index),
+                period
+            )
+
+            historical_returns = calculate_daily_returns(
+                historical_prices
+            )
+
+            risk_results = calculate_historical_risk(
+                historical_returns, weights
+            )
+
+            downside = calculate_downside_risk(
+                risk_results["portfolio_returns"],
+                float(total_value),
+                confidence=0.95
+            )
+
+            stress = historical_stress_test(
+                historical_returns,
+                weights,
+                float(total_value),
+                n=5
+            )
+
+        except Exception:
+            st.warning(
+                "Historical risk data is temporarily unavailable. "
+                "You can continue using the hedging simulator."
+            )
+
+        else:
+            risk_col1, risk_col2, risk_col3 = st.columns(3)
+
+            risk_col1.metric(
+                "Annualized Portfolio Volatility",
+                f"{risk_results['portfolio_volatility']:.2%}"
+            )
+
+            risk_col2.metric(
+                "1-Day 95% Historical VaR",
+                format_currency(downside["var_dollar"]),
+                f"{downside['var_pct']:.2%}",
+                delta_color="off"
+            )
+
+            risk_col3.metric(
+                "1-Day 95% Expected Shortfall",
+                format_currency(downside["es_dollar"]),
+                f"{downside['es_pct']:.2%}",
+                delta_color="off"
+            )
+
+            st.caption(
+                f"Return observations: {len(historical_returns)} | "
+                f"{historical_returns.index[0].date()} to "
+                f"{historical_returns.index[-1].date()}"
+            )
+
+            stock_volatility = risk_results["stock_volatility"]
+
+            st.markdown("**Annualized Stock Volatility**")
+            st.dataframe(
+                stock_volatility.map(lambda value: f"{value:.2%}")
+                .rename("Annualized Volatility").to_frame()
+            )
+
+            st.markdown("**Daily Return Correlations**")
+            st.dataframe(
+                risk_results["correlation_matrix"].round(2)
+            )
+
+            st.markdown("**Worst Five Historical Trading Days**")
+            stress_display = stress.copy()
+            stress_display.index = stress_display.index.date
+
+            for col in stress_display.columns:
+                if col == "portfolio_pnl":
+                    stress_display[col] = stress_display[col].map(
+                        lambda value: format_currency(value, show_sign=True)
+                    )
+                else:
+                    stress_display[col] = stress_display[col].map(
+                        lambda value: f"{value:.2%}"
+                    )
+
+            st.dataframe(stress_display)
+
+            # Supply summary evidence, not the full historical dataset,
+            # to the assistant when the user has enabled this analysis.
+            historical_context = {
+                "source": "Yahoo Finance via yfinance",
+                "lookback": period,
+                "observations": len(historical_returns),
+                "from_date": historical_returns.index[0].date().isoformat(),
+                "to_date": historical_returns.index[-1].date().isoformat(),
+                "portfolio_volatility": float(
+                    risk_results["portfolio_volatility"]
+                ),
+                "downside_risk": downside,
+                "stock_volatility": {
+                    ticker: float(vol)
+                    for ticker, vol in stock_volatility.items()
+                },
+                "correlation_matrix": json.loads(
+                    risk_results["correlation_matrix"].to_json()
+                ),
+                "worst_days": json.loads(
+                    stress.rename_axis("date").reset_index().to_json(
+                        orient="records", date_format="iso"
+                    )
+                ),
+                "assumptions": (
+                    "Unhedged stock risk, constant current scenario "
+                    "weights, 252 trading days per year; historical "
+                    "loss estimates are not forecasts."
+                )
+            }
+
 
 # Interactive scenario-analysis section
 st.subheader("Protective Put Scenario Analysis")
@@ -579,6 +741,110 @@ st.pyplot(fig)
 # Close the figure to avoid accumulating figures
 plt.close(fig)
 
+# Compare protective puts at the same hypothetical expiration price.
+with st.expander("Compare Protective Put Alternatives"):
+
+    st.caption(
+        "Compare premium costs and expiration P&L under the same "
+        f"hypothetical {hedged_ticker} price of "
+        f"${expiry_price:,.2f}. Other assumptions are unchanged. "
+        "No contract is recommended; the one-day historical risk "
+        "metrics above do not include option positions."
+    )
+
+    candidates = [{
+        "strategy": "No hedge",
+        "strike_price": strike_price,
+        "premium_per_share": premium_per_share,
+        "contracts": 0
+    }]
+
+    if data_source == "Manual":
+        st.caption(
+            "Manual mode compares contract quantities at the "
+            "selected strike and premium."
+        )
+
+        quantities = sorted({
+            1,
+            max_contracts // 2,
+            int(contract_count),
+            max_contracts
+        })
+
+        for quantity in quantities:
+            if 0 < quantity <= max_contracts:
+                candidates.append({
+                    "strategy": f"{quantity} contract(s)",
+                    "strike_price": strike_price,
+                    "premium_per_share": premium_per_share,
+                    "contracts": quantity
+                })
+
+    elif contract_count > 0:
+        st.caption(
+            "Market-data mode compares selected strikes with "
+            "the same expiration, contract count and premium basis."
+        )
+
+        comparison_symbols = st.multiselect(
+            "Choose contracts to compare",
+            available_puts["contractSymbol"].tolist(),
+            default=[selected_contract],
+            key=f"compare_{hedged_ticker}_{selected_expiration}"
+        )
+
+        premium_column = (
+            "mid_price" if pricing_method == "Midpoint" else "ask"
+        )
+
+        for row in available_puts[
+            available_puts["contractSymbol"].isin(comparison_symbols)
+        ].itertuples(index=False):
+
+            candidates.append({
+                "strategy": row.contractSymbol,
+                "strike_price": float(row.strike),
+                "premium_per_share": float(getattr(row, premium_column)),
+                "contracts": int(contract_count)
+            })
+
+    else:
+        st.info(
+            "Set a positive contract count to compare put alternatives "
+            "in market-data mode."
+        )
+
+    comparison_df = compare_put_strategies(
+        scenario_df,
+        hedged_ticker,
+        candidates
+    )
+
+    comparison_display = comparison_df.copy()
+
+    for col in [
+        "strike_price",
+        "premium_per_share",
+        "premium_cost",
+        "put_payoff",
+        "unhedged_pnl",
+        "hedged_pnl",
+        "net_hedging_impact"
+    ]:
+        comparison_display[col] = comparison_display[col].map(
+            lambda value: (
+                format_currency(value, show_sign=col in {
+                    "unhedged_pnl", "hedged_pnl", "net_hedging_impact"
+                })
+                if pd.notna(value)
+                else "—"
+            )
+        )
+
+    st.dataframe(comparison_display, hide_index=True)
+
+
 # Construct LLM context from the current scenario
 context = {
     "data_type": "Hypothetical expiration scenario",
@@ -640,6 +906,8 @@ context["market_data"] = {
     "stock_quotes": stock_quotes,
     "option": option_metadata
 }
+
+context["historical_risk"] = historical_context
 
 # Create a consistent representation of the current scenario
 scenario_key = json.dumps(

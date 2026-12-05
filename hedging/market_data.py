@@ -128,3 +128,60 @@ def get_put_chain(
     ).where(valid_quotes)
 
     return puts_df.sort_values("strike").reset_index(drop=True)
+
+
+def get_historical_prices(
+    tickers: list[str],
+    period: str = "1y"
+) -> pd.DataFrame:
+    """
+    Retrieve historical adjusted daily stock prices.
+    """
+
+    price_series = []
+
+    if not tickers:
+        raise ValueError("At least one ticker is required")
+
+    today = pd.Timestamp.now(
+        tz="America/New_York"
+    ).normalize().tz_localize(None)
+
+    for ticker in tickers:
+
+        ticker = ticker.strip().upper()
+
+        stock = yf.Ticker(ticker)
+
+        history = stock.history(
+            period=period,
+            interval="1d",
+            auto_adjust=True
+        )
+
+        if history.empty:
+            raise ValueError(
+                f"No historical prices available for {ticker}"
+            )
+
+        close = history["Close"].copy()
+
+        # Normalize trading dates
+        close.index = (
+            pd.DatetimeIndex(close.index)
+            .tz_localize(None)
+            .normalize()
+        )
+
+        # Exclude today's potentially incomplete daily bar
+        close = close.loc[close.index < today]
+
+        price_series.append(close.rename(ticker))
+
+    prices_df = pd.concat(
+        price_series,
+        axis=1,
+        join="outer"
+    ).sort_index()
+
+    return prices_df
