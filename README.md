@@ -14,7 +14,7 @@ Rather than relying on an LLM to perform financial calculations, the application
 
 ## Demo Video
 
-[![Watch Demo](https://img.shields.io/badge/Watch%20Demo-2%3A03-blue?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/GA5ozljX42k)
+**[▶️ Watch Project Demo (2:03)](https://youtu.be/GA5ozljX42k)**
 
 A short walkthrough demonstrating portfolio risk analysis, protective put simulation, LLM function calling, and AI evaluation.
 
