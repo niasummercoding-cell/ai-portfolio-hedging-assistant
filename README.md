@@ -12,6 +12,12 @@ Rather than relying on an LLM to perform financial calculations, the application
 
 ## Application Preview
 
+## Demo Video
+
+[![Watch Demo](https://img.shields.io/badge/Watch_Demo-2_min_03_sec-blue?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/GA5ozljX42k)
+
+A short walkthrough demonstrating portfolio risk analysis, protective put simulation, LLM function calling, and AI evaluation.
+
 ### Portfolio Overview
 
 ![Portfolio Overview](docs/images/portfolio_overview.png)
@@ -27,6 +33,7 @@ Rather than relying on an LLM to perform financial calculations, the application
 ### AI Portfolio Assistant
 
 ![AI Portfolio Assistant](docs/images/ai_assistant.png)
+
 
 ## Key Features
 
